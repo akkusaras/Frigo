@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'dart:typed_data';
 import '../../core/router/app_router.dart';
 import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
@@ -12,41 +12,63 @@ import '../../providers/service_providers.dart';
 
 /// `5. Check what we found` — confirm ingredients detected from a scan.
 class ScanConfirmationScreen extends ConsumerStatefulWidget {
-  const ScanConfirmationScreen({super.key, required this.source});
+  const ScanConfirmationScreen({
+    super.key,
+    required this.source,
+    this.imageBytes,
+  });
 
   final ScanSource source;
+  final Uint8List? imageBytes;
 
   @override
   ConsumerState<ScanConfirmationScreen> createState() =>
       _ScanConfirmationScreenState();
 }
 
-class _ScanRow {
-  _ScanRow({required this.name, required this.shelf, required this.checked});
-
-  final String name;
-  ShelfCategory shelf;
-  bool checked;
-}
-
 class _ScanConfirmationScreenState
     extends ConsumerState<ScanConfirmationScreen> {
   final _missedController = TextEditingController();
-  late final List<_ScanRow> _rows;
-  late final int _foundCount;
+  final List<_ScanRow> _rows = [];
+  int _foundCount = 0;
+  bool _isLoading = true;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    final scanner = ref.read(ingredientScannerProvider);
-    final detected = widget.source == ScanSource.receipt
-        ? scanner.scanReceipt()
-        : scanner.scanPhoto();
-    _foundCount = detected.length;
-    _rows = [
-      for (final d in detected)
-        _ScanRow(name: d.name, shelf: d.shelf, checked: d.confident),
-    ];
+    _runScan();
+  }
+
+  Future<void> _runScan() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      final scanner = ref.read(ingredientScannerProvider);
+      final detected = widget.source == ScanSource.receipt
+          ? await scanner.scanReceipt(widget.imageBytes)
+          : await scanner.scanPhoto(widget.imageBytes);
+      if (!mounted) return;
+      setState(() {
+        _rows
+          ..clear()
+          ..addAll([
+            for (final d in detected)
+              _ScanRow(name: d.name, shelf: d.shelf, checked: d.confident),
+          ]);
+        _foundCount = detected.length;
+        _isLoading = false;
+      });
+    } catch (e) {
+      debugPrint('Scan error: $e');
+      if (!mounted) return;
+      setState(() {
+        _error = 'Scan failed: $e';
+        _isLoading = false;
+      });
+    }
   }
 
   @override
@@ -130,12 +152,15 @@ class _ScanConfirmationScreenState
                   Container(
                     key: const Key('scan-preview'),
                     height: 160,
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       color: AppColors.mint.withValues(alpha: 0.35),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppColors.border),
                     ),
-                    child: Column(
+                    child: widget.imageBytes != null
+                        ? Image.memory(widget.imageBytes!, fit: BoxFit.cover)
+                        : Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(
@@ -151,60 +176,88 @@ class _ScanConfirmationScreenState
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    '$_foundCount ingredients found. Untick anything that is '
-                    'wrong.',
-                    style: textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: Column(
-                      children: [
-                        for (var i = 0; i < _rows.length; i++) ...[
-                          if (i > 0) const Divider(height: 1),
-                          _ScanTile(
-                            row: _rows[i],
-                            onChanged: (value) =>
-                                setState(() => _rows[i].checked = value),
-                            onShelfChanged: (shelf) =>
-                                setState(() => _rows[i].shelf = shelf),
+                  if (_isLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 32),
+                      child: Column(
+                        children: [
+                          CircularProgressIndicator(),
+                          SizedBox(height: 12),
+                          Text('Analyzing ingredients...'),
+                        ],
+                      ),
+                    )
+                  else if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Column(
+                        children: [
+                          Text(_error!, style: textTheme.bodyMedium),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: _runScan,
+                            child: const Text('Try again'),
                           ),
                         ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const Key('scan-missed-input'),
-                          controller: _missedController,
-                          textCapitalization: TextCapitalization.sentences,
-                          textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _addMissed(),
-                          decoration: const InputDecoration(
-                            hintText: 'Add something we missed',
-                          ),
-                        ),
                       ),
-                      const SizedBox(width: 10),
-                      IconButton.filled(
-                        key: const Key('scan-missed-add'),
-                        tooltip: 'Add ingredient',
-                        style: IconButton.styleFrom(
-                          backgroundColor: AppColors.charcoal,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(52, 52),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                    )
+                  else ...[
+                      Text(
+                        '$_foundCount ingredients found. Untick anything that is '
+                            'wrong.',
+                        style: textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 12),
+                      if (_rows.isNotEmpty)
+                        Card(
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < _rows.length; i++) ...[
+                                if (i > 0) const Divider(height: 1),
+                                _ScanTile(
+                                  row: _rows[i],
+                                  onChanged: (value) =>
+                                      setState(() => _rows[i].checked = value),
+                                  onShelfChanged: (shelf) =>
+                                      setState(() => _rows[i].shelf = shelf),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        onPressed: _addMissed,
-                        icon: const Icon(Icons.add_rounded),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('scan-missed-input'),
+                              controller: _missedController,
+                              textCapitalization: TextCapitalization.sentences,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _addMissed(),
+                              decoration: const InputDecoration(
+                                hintText: 'Add something we missed',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          IconButton.filled(
+                            key: const Key('scan-missed-add'),
+                            tooltip: 'Add ingredient',
+                            style: IconButton.styleFrom(
+                              backgroundColor: AppColors.charcoal,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(52, 52),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: _addMissed,
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
                 ],
               ),
             ),
@@ -215,7 +268,7 @@ class _ScanConfirmationScreenState
         children: [
           FilledButton(
             key: const Key('scan-save'),
-            onPressed: selected == 0 ? null : _save,
+            onPressed: (_isLoading || selected == 0) ? null : _save,
             style: FilledButton.styleFrom(
               disabledBackgroundColor: AppColors.border,
               disabledForegroundColor: AppColors.mutedText,
@@ -226,6 +279,13 @@ class _ScanConfirmationScreenState
       ),
     );
   }
+}
+class _ScanRow {
+  _ScanRow({required this.name, required this.shelf, required this.checked});
+
+  final String name;
+  ShelfCategory shelf;
+  bool checked;
 }
 
 class _ScanTile extends StatelessWidget {

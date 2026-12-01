@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:image_picker/image_picker.dart';
 import '../../core/router/app_router.dart';
 import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
@@ -10,6 +10,7 @@ import '../../models/models.dart';
 import '../../providers/fridge_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/service_providers.dart';
+import '../../data/services/ingredient_catalog.dart';
 
 /// `4. Add ingredients` — photo, receipt or manual entry.
 class AddIngredientsScreen extends ConsumerStatefulWidget {
@@ -74,6 +75,47 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
     });
   }
 
+  Future<void> _startScan(ScanSource scanSource) async {
+    // Keep mock flow instant for tests or when no API key is configured.
+    if (ref.read(ingredientScannerProvider) is MockIngredientScanner) {
+      context.pushScanConfirmation(scanSource);
+      return;
+    }
+
+    final imageSource = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (imageSource == null || !mounted) return;
+
+    final picked = await ImagePicker().pickImage(
+      source: imageSource,
+      imageQuality: 75,
+      maxWidth: 1280,
+    );
+    if (picked == null || !mounted) return;
+
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    context.pushScanConfirmation(scanSource, imageBytes: bytes);
+  }
+
   void _clearExpiry() => setState(() {
         _expiry = null;
         _expiryController.clear();
@@ -134,8 +176,7 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
                           icon: Icons.photo_camera_outlined,
                           title: 'Take a photo',
                           subtitle: 'Of your fridge or groceries',
-                          onTap: () =>
-                              context.pushScanConfirmation(ScanSource.photo),
+                          onTap: () => _startScan(ScanSource.photo),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -145,8 +186,7 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
                           icon: Icons.receipt_long_outlined,
                           title: 'Scan a receipt',
                           subtitle: 'We read the items for you',
-                          onTap: () =>
-                              context.pushScanConfirmation(ScanSource.receipt),
+                          onTap: () => _startScan(ScanSource.receipt),
                         ),
                       ),
                     ],

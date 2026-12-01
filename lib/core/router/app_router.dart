@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import 'dart:typed_data';
 import '../../features/add_ingredients/add_ingredients_screen.dart';
 import '../../features/add_ingredients/scan_confirmation_screen.dart';
 import '../../features/auth/login_screen.dart';
@@ -49,6 +50,7 @@ GoRouter createAppRouter({String initialLocation = AppRoutes.loginPath}) {
                   source: ScanSource.fromQuery(
                     state.uri.queryParameters[AppRoutes.scanSourceParam],
                   ),
+                  imageBytes: state.extra as Uint8List?,
                 ),
               ),
             ],
@@ -105,9 +107,11 @@ extension FrigoNavigation on BuildContext {
   void goToFridge() => goNamed(AppRoutes.fridge);
   void pushShoppingList() => pushNamed(AppRoutes.shoppingList);
   void pushAddIngredients() => pushNamed(AppRoutes.addIngredients);
-  void pushScanConfirmation(ScanSource source) => pushNamed(
+  void pushScanConfirmation(ScanSource source, {Uint8List? imageBytes}) =>
+      pushNamed(
         AppRoutes.scanConfirmation,
         queryParameters: {AppRoutes.scanSourceParam: source.name},
+        extra: imageBytes,
       );
   void pushRecipeSuggestions() => pushNamed(AppRoutes.recipeSuggestions);
   void goToRecipeSuggestions() => goNamed(AppRoutes.recipeSuggestions);

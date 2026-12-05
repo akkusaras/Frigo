@@ -1,6 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'dart:typed_data';
+
 import '../../core/router/app_router.dart';
 import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
@@ -47,18 +49,40 @@ class _ScanConfirmationScreenState
     });
     try {
       final scanner = ref.read(ingredientScannerProvider);
+      final catalog = ref.read(ingredientCatalogProvider);
       final detected = widget.source == ScanSource.receipt
           ? await scanner.scanReceipt(widget.imageBytes)
           : await scanner.scanPhoto(widget.imageBytes);
       if (!mounted) return;
+
+      final grouped = <String, _ScanRow>{};
+      for (final d in detected) {
+        final canonical = catalog.canonicalName(d.name);
+        final key = normalizeIngredientName(canonical);
+        final step = catalog.stepFor(canonical);
+        final defaultAmount = catalog.defaultAmountFor(canonical);
+        final unit = catalog.unitFor(canonical);
+        final existing = grouped[key];
+        if (existing != null) {
+          existing.amount += defaultAmount;
+          existing.checked = existing.checked || d.confident;
+        } else {
+          grouped[key] = _ScanRow(
+            name: canonical,
+            shelf: d.shelf,
+            checked: d.confident,
+            amount: defaultAmount,
+            unit: unit,
+            step: step,
+          );
+        }
+      }
+
       setState(() {
         _rows
           ..clear()
-          ..addAll([
-            for (final d in detected)
-              _ScanRow(name: d.name, shelf: d.shelf, checked: d.confident),
-          ]);
-        _foundCount = detected.length;
+          ..addAll(grouped.values);
+        _foundCount = _rows.length;
         _isLoading = false;
       });
     } catch (e) {
@@ -84,16 +108,28 @@ class _ScanConfirmationScreenState
     final name = catalog.canonicalName(_missedController.text);
     if (name.isEmpty) return;
     final key = normalizeIngredientName(name);
+    final defaultAmount = catalog.defaultAmountFor(name);
     setState(() {
       _missedController.clear();
       for (final row in _rows) {
         if (normalizeIngredientName(row.name) == key) {
-          row.checked = true;
+          if (row.checked) {
+            row.amount += row.step;
+          } else {
+            row.checked = true;
+          }
           return;
         }
       }
       _rows.add(
-        _ScanRow(name: name, shelf: catalog.shelfFor(name), checked: true),
+        _ScanRow(
+          name: name,
+          shelf: catalog.shelfFor(name),
+          checked: true,
+          amount: defaultAmount,
+          unit: catalog.unitFor(name),
+          step: catalog.stepFor(name),
+        ),
       );
     });
   }
@@ -114,6 +150,7 @@ class _ScanConfirmationScreenState
           id: id,
           name: row.name,
           shelf: row.shelf,
+          quantity: formatIngredientQuantity(row.amount, row.unit),
           expiresOn: catalog.estimatedExpiry(row.name, now),
         ),
       );
@@ -137,6 +174,9 @@ class _ScanConfirmationScreenState
     final textTheme = Theme.of(context).textTheme;
     final isReceipt = widget.source == ScanSource.receipt;
     final selected = _selectedCount;
+    final existingByKey = {
+      for (final item in ref.watch(fridgeProvider)) item.normalizedName: item,
+    };
 
     return Scaffold(
       body: SafeArea(
@@ -216,8 +256,14 @@ class _ScanConfirmationScreenState
                                 if (i > 0) const Divider(height: 1),
                                 _ScanTile(
                                   row: _rows[i],
+                                  existingInFridge:
+                                  existingByKey[normalizeIngredientName(
+                                    _rows[i].name,
+                                  )],
                                   onChanged: (value) =>
                                       setState(() => _rows[i].checked = value),
+                                  onAmountChanged: (amt) =>
+                                      setState(() => _rows[i].amount = amt),
                                   onShelfChanged: (shelf) =>
                                       setState(() => _rows[i].shelf = shelf),
                                 ),
@@ -280,23 +326,38 @@ class _ScanConfirmationScreenState
     );
   }
 }
+
 class _ScanRow {
-  _ScanRow({required this.name, required this.shelf, required this.checked});
+  _ScanRow({
+    required this.name,
+    required this.shelf,
+    required this.checked,
+    required this.amount,
+    required this.unit,
+    required this.step,
+  });
 
   final String name;
   ShelfCategory shelf;
   bool checked;
+  double amount;
+  final String unit;
+  final double step;
 }
 
 class _ScanTile extends StatelessWidget {
   const _ScanTile({
     required this.row,
+    required this.existingInFridge,
     required this.onChanged,
+    required this.onAmountChanged,
     required this.onShelfChanged,
   });
 
   final _ScanRow row;
+  final Ingredient? existingInFridge;
   final ValueChanged<bool> onChanged;
+  final ValueChanged<double> onAmountChanged;
   final ValueChanged<ShelfCategory> onShelfChanged;
 
   @override
@@ -314,15 +375,55 @@ class _ScanTile extends StatelessWidget {
               onChanged: (value) => onChanged(value ?? false),
             ),
             Expanded(
-              child: Text(
-                row.name,
-                style: textTheme.titleMedium?.copyWith(
-                  color: row.checked ? AppColors.charcoal : AppColors.mutedText,
-                  decoration: row.checked ? null : TextDecoration.lineThrough,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    row.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleMedium?.copyWith(
+                      color: row.checked
+                          ? AppColors.charcoal
+                          : AppColors.mutedText,
+                      decoration:
+                      row.checked ? null : TextDecoration.lineThrough,
+                    ),
+                  ),
+                  if (existingInFridge != null)
+                    Text(
+                      'In fridge: ${existingInFridge!.shelfQuantityBadge ?? '1 pcs'}',
+                      style: textTheme.bodySmall,
+                    ),
+                ],
               ),
             ),
-            if (row.checked)
+            if (row.checked) ...[
+              IconButton(
+                key: Key('scan-qty-minus-${row.name}'),
+                tooltip: 'Decrease amount',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                icon: const Icon(Icons.remove_circle_outline, size: 18),
+                onPressed: row.amount > row.step
+                    ? () => onAmountChanged(row.amount - row.step)
+                    : null,
+              ),
+              Text(
+                formatIngredientQuantity(row.amount, row.unit),
+                style: textTheme.labelMedium,
+              ),
+              IconButton(
+                key: Key('scan-qty-plus-${row.name}'),
+                tooltip: 'Increase amount',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                icon: const Icon(Icons.add_circle_outline, size: 18),
+                onPressed: () => onAmountChanged(row.amount + row.step),
+              ),
+              const SizedBox(width: 4),
               PopupMenuButton<ShelfCategory>(
                 key: Key('scan-shelf-${row.name}'),
                 tooltip: 'Change shelf',
@@ -346,8 +447,8 @@ class _ScanTile extends StatelessWidget {
                     ],
                   ),
                 ),
-              )
-            else
+              ),
+            ] else
               Padding(
                 padding: const EdgeInsets.only(right: 18),
                 child: Text(

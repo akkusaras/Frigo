@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import '../../models/models.dart';
+import 'gemini_ingredient_scanner.dart';
 
 /// A known ingredient with its usual shelf and typical fridge life.
 class CatalogEntry {
@@ -138,10 +141,12 @@ class DetectedIngredient {
 /// Mock vision / OCR scanner. Returns realistic, deterministic detections so
 /// the confirmation flow can be exercised end to end before a real Vision
 /// API is wired in.
-class MockIngredientScanner {
+class MockIngredientScanner implements IngredientScanner {
   const MockIngredientScanner();
 
-  List<DetectedIngredient> scanPhoto() => const [
+  @override
+  Future<List<DetectedIngredient>> scanPhoto([Uint8List? imageBytes]) async =>
+      const [
         DetectedIngredient(
           name: 'Cucumber',
           shelf: ShelfCategory.vegetableDrawer,
@@ -159,7 +164,9 @@ class MockIngredientScanner {
         ),
       ];
 
-  List<DetectedIngredient> scanReceipt() => const [
+  @override
+  Future<List<DetectedIngredient>> scanReceipt([Uint8List? imageBytes]) async =>
+      const [
         DetectedIngredient(name: 'Milk', shelf: ShelfCategory.dairy),
         DetectedIngredient(
           name: 'Cucumber',

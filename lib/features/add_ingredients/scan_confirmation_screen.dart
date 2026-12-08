@@ -367,93 +367,116 @@ class _ScanTile extends StatelessWidget {
       key: Key('scan-row-${row.name}'),
       onTap: () => onChanged(!row.checked),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(6, 4, 8, 4),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(6, 6, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Checkbox(
-              value: row.checked,
-              onChanged: (value) => onChanged(value ?? false),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    row.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleMedium?.copyWith(
-                      color: row.checked
-                          ? AppColors.charcoal
-                          : AppColors.mutedText,
-                      decoration:
-                      row.checked ? null : TextDecoration.lineThrough,
-                    ),
-                  ),
-                  if (existingInFridge != null)
-                    Text(
-                      'In fridge: ${existingInFridge!.shelfQuantityBadge ?? '1 pcs'}',
-                      style: textTheme.bodySmall,
-                    ),
-                ],
-              ),
-            ),
-            if (row.checked) ...[
-              IconButton(
-                key: Key('scan-qty-minus-${row.name}'),
-                tooltip: 'Decrease amount',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: const Icon(Icons.remove_circle_outline, size: 18),
-                onPressed: row.amount > row.step
-                    ? () => onAmountChanged(row.amount - row.step)
-                    : null,
-              ),
-              Text(
-                formatIngredientQuantity(row.amount, row.unit),
-                style: textTheme.labelMedium,
-              ),
-              IconButton(
-                key: Key('scan-qty-plus-${row.name}'),
-                tooltip: 'Increase amount',
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: const Icon(Icons.add_circle_outline, size: 18),
-                onPressed: () => onAmountChanged(row.amount + row.step),
-              ),
-              const SizedBox(width: 4),
-              PopupMenuButton<ShelfCategory>(
-                key: Key('scan-shelf-${row.name}'),
-                tooltip: 'Change shelf',
-                initialValue: row.shelf,
-                onSelected: onShelfChanged,
-                itemBuilder: (_) => [
-                  for (final shelf in ShelfCategory.values)
-                    PopupMenuItem(value: shelf, child: Text(shelf.displayName)),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(
+            Row(
+              children: [
+                Checkbox(
+                  value: row.checked,
+                  onChanged: (value) => onChanged(value ?? false),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(row.shelf.displayName, style: textTheme.bodySmall),
-                      const Icon(
-                        Icons.expand_more_rounded,
-                        size: 18,
-                        color: AppColors.mutedText,
+                      Text(
+                        row.name,
+                        style: textTheme.titleMedium?.copyWith(
+                          color: row.checked
+                              ? AppColors.charcoal
+                              : AppColors.mutedText,
+                          decoration:
+                          row.checked ? null : TextDecoration.lineThrough,
+                        ),
                       ),
+                      if (existingInFridge != null)
+                        Text(
+                          'In fridge: ${existingInFridge!.shelfQuantityBadge ?? '1 pcs'}',
+                          style: textTheme.bodySmall,
+                        ),
                     ],
                   ),
                 ),
-              ),
-            ] else
+                if (!row.checked)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      'Not added',
+                      style:
+                      textTheme.bodySmall?.copyWith(color: AppColors.coral),
+                    ),
+                  ),
+              ],
+            ),
+            if (row.checked)
               Padding(
-                padding: const EdgeInsets.only(right: 18),
-                child: Text(
-                  'Not added',
-                  style: textTheme.bodySmall?.copyWith(color: AppColors.coral),
+                padding: const EdgeInsets.only(left: 44, top: 2),
+                child: Row(
+                  children: [
+                    IconButton(
+                      key: Key('scan-qty-minus-${row.name}'),
+                      tooltip: 'Decrease amount',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                      icon: const Icon(Icons.remove_circle_outline, size: 18),
+                      onPressed: row.amount > row.step
+                          ? () => onAmountChanged(row.amount - row.step)
+                          : null,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        formatIngredientQuantity(row.amount, row.unit),
+                        style: textTheme.labelMedium,
+                      ),
+                    ),
+                    IconButton(
+                      key: Key('scan-qty-plus-${row.name}'),
+                      tooltip: 'Increase amount',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                      icon: const Icon(Icons.add_circle_outline, size: 18),
+                      onPressed: () => onAmountChanged(row.amount + row.step),
+                    ),
+                    const Spacer(),
+                    PopupMenuButton<ShelfCategory>(
+                      key: Key('scan-shelf-${row.name}'),
+                      tooltip: 'Change shelf',
+                      initialValue: row.shelf,
+                      onSelected: onShelfChanged,
+                      itemBuilder: (_) => [
+                        for (final shelf in ShelfCategory.values)
+                          PopupMenuItem(
+                            value: shelf,
+                            child: Text(shelf.displayName),
+                          ),
+                      ],
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              row.shelf.displayName,
+                              style: textTheme.bodySmall,
+                            ),
+                            const Icon(
+                              Icons.expand_more_rounded,
+                              size: 18,
+                              color: AppColors.mutedText,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
           ],

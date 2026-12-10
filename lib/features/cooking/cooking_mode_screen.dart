@@ -142,16 +142,49 @@ class _CookingSessionState extends ConsumerState<_CookingSession> {
 
   void _finish() {
     final recipe = widget.recipe;
+    final now = ref.read(clockProvider)();
+    final fridgeNotifier = ref.read(fridgeProvider.notifier);
+    final previousFridge = List<Ingredient>.of(ref.read(fridgeProvider));
+
     ref
         .read(profileProvider.notifier)
         .recordCooked(recipe.id, expiringItemsUsed: _expiringItemsSaved());
+
+    final consumed = fridgeNotifier.consumeRecipeIngredients(recipe, now);
+    final summary = _formatConsumedSummary(recipe.title, consumed);
+
     final messenger = ScaffoldMessenger.of(context);
     context.goToFridge();
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text('Enjoy your ${recipe.title.toLowerCase()}!')),
+        SnackBar(
+          content: Text(summary),
+          action: consumed.isEmpty
+              ? null
+              : SnackBarAction(
+            label: 'Undo',
+            textColor: AppColors.mint,
+            onPressed: () =>
+                fridgeNotifier.restoreIngredients(previousFridge),
+          ),
+        ),
       );
+  }
+
+  static String _formatConsumedSummary(
+      String recipeTitle,
+      List<ConsumedIngredient> consumed,
+      ) {
+    final base = 'Enjoy your ${recipeTitle.toLowerCase()}!';
+    if (consumed.isEmpty) return base;
+    final parts = [
+      for (final c in consumed)
+        c.removed
+            ? '${c.name} (used up)'
+            : '${c.name} (${c.remainingQuantity} left)',
+    ];
+    return '$base Updated fridge: ${parts.join(', ')}.';
   }
 
   @override

@@ -168,6 +168,7 @@ class _ItemTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final now = ref.watch(clockProvider)();
     final badge = item.expiryBadge(now);
+    final qtyBadge = item.shelfQuantityBadge;
 
     return Material(
       key: Key('fridge-item-${item.id}'),
@@ -198,9 +199,23 @@ class _ItemTile extends ConsumerWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              if (badge != null) ...[
+              if (qtyBadge != null) ...[
                 const SizedBox(width: 6),
-                ExpiryBadge(label: badge),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.mint.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    qtyBadge,
+                    style: const TextStyle(
+                      color: AppColors.charcoal,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
@@ -315,6 +330,47 @@ class IngredientDetailsSheet extends ConsumerWidget {
                 if (item.quantity != null) item.quantity!,
               ].join(' · '),
               style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text('Amount', style: textTheme.titleSmall),
+                const Spacer(),
+                IconButton.outlined(
+                  key: const Key('quantity-decrement'),
+                  tooltip: 'Decrease amount',
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    final willRemove =
+                        stepIngredientQuantity(item.quantity, -1).removed;
+                    if (willRemove) {
+                      Navigator.of(context).pop();
+                      notifier.remove(item.id);
+                      onRemoved?.call(item.name);
+                    } else {
+                      notifier.adjustQuantity(item.id, -1);
+                    }
+                  },
+                  icon: const Icon(Icons.remove_rounded, size: 18),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    item.quantity ?? '1',
+                    key: const Key('quantity-value'),
+                    style: textTheme.titleMedium,
+                  ),
+                ),
+                IconButton.outlined(
+                  key: const Key('quantity-increment'),
+                  tooltip: 'Increase amount',
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    notifier.adjustQuantity(item.id, 1);
+                  },
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             InkWell(

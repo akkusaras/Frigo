@@ -6,11 +6,11 @@ import '../../core/router/app_routes.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_format.dart';
 import '../../core/widgets/frigo_widgets.dart';
+import '../../data/services/ingredient_catalog.dart';
 import '../../models/models.dart';
 import '../../providers/fridge_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/service_providers.dart';
-import '../../data/services/ingredient_catalog.dart';
 
 /// `4. Add ingredients` — photo, receipt or manual entry.
 class AddIngredientsScreen extends ConsumerStatefulWidget {
@@ -22,9 +22,13 @@ class AddIngredientsScreen extends ConsumerStatefulWidget {
 }
 
 class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
+  static const _units = ['pcs', 'g', 'ml', 'L'];
+
   final _nameController = TextEditingController();
   final _expiryController = TextEditingController();
   DateTime? _expiry;
+  double _amount = 1;
+  String _unit = 'pcs';
 
   /// Shelf picked by the user; `null` means "use the catalog's guess".
   ShelfCategory? _shelfOverride;
@@ -47,13 +51,40 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
   ShelfCategory get _shelf =>
       _shelfOverride ?? ref.read(ingredientCatalogProvider).shelfFor(_name);
 
+  double get _step {
+    if (_unit == 'g' || _unit == 'ml') {
+      final catalogStep = ref.read(ingredientCatalogProvider).stepFor(_name);
+      return catalogStep >= 25 ? catalogStep : 50;
+    }
+    return 1;
+  }
+
+  void _syncDefaultsForName(String name) {
+    final catalog = ref.read(ingredientCatalogProvider);
+    _shelfOverride = null;
+    if (name.trim().isEmpty) {
+      _amount = 1;
+      _unit = 'pcs';
+    } else {
+      _unit = catalog.unitFor(name);
+      _amount = catalog.defaultAmountFor(name);
+    }
+  }
+
   void _pickSuggestion(String name) {
     _nameController.value = TextEditingValue(
       text: name,
       selection: TextSelection.collapsed(offset: name.length),
     );
-    setState(() => _shelfOverride = null);
+    setState(() => _syncDefaultsForName(name));
     FocusScope.of(context).unfocus();
+  }
+
+  void _selectUnit(String unit) {
+    setState(() {
+      _unit = unit;
+      _amount = (unit == 'g' || unit == 'ml') ? 250 : 1;
+    });
   }
 
   Future<void> _pickExpiry() async {
@@ -117,9 +148,9 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
   }
 
   void _clearExpiry() => setState(() {
-        _expiry = null;
-        _expiryController.clear();
-      });
+    _expiry = null;
+    _expiryController.clear();
+  });
 
   void _addToFridge() {
     if (_name.isEmpty) return;
@@ -128,18 +159,22 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
     final name = catalog.canonicalName(_name);
     final now = ref.read(clockProvider)();
     final shelf = _shelf;
+    final formattedQty = formatIngredientQuantity(_amount, _unit);
     notifier.add(
       Ingredient(
         id: notifier.newId(name),
         name: name,
         shelf: shelf,
+        quantity: formattedQty,
         expiresOn: _expiry ?? catalog.estimatedExpiry(name, now),
       ),
     );
     final messenger = ScaffoldMessenger.of(context);
     context.goToFridge();
     messenger.showSnackBar(
-      SnackBar(content: Text('$name added to ${shelf.displayName}')),
+      SnackBar(
+        content: Text('$name ($formattedQty) added to ${shelf.displayName}'),
+      ),
     );
   }
 
@@ -152,9 +187,19 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
         if (normalizeIngredientName(s) != normalizeIngredientName(_name)) s,
     ];
     final hasName = _name.isNotEmpty;
+    final canonical = hasName ? catalog.canonicalName(_name) : '';
+    final existingMatch = hasName
+        ? ref
+        .watch(fridgeProvider)
+        .where(
+          (i) => i.normalizedName == normalizeIngredientName(canonical),
+    )
+        .firstOrNull
+        : null;
     final estimate = hasName
         ? catalog.estimatedExpiry(_name, ref.watch(clockProvider)())
         : null;
+    final step = _step;
 
     return Scaffold(
       body: SafeArea(
@@ -201,7 +246,7 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
                     controller: _nameController,
                     textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.done,
-                    onChanged: (_) => _shelfOverride = null,
+                    onChanged: _syncDefaultsForName,
                     onSubmitted: (_) => _addToFridge(),
                     decoration: const InputDecoration(
                       hintText: 'e.g. Spinach',
@@ -241,6 +286,55 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
                           ),
                       ],
                     ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Amount', style: textTheme.titleMedium),
+                              if (existingMatch != null)
+                                Text(
+                                  'Already in fridge (${existingMatch.shelfQuantityBadge ?? '1 pcs'})',
+                                  style: textTheme.bodySmall,
+                                ),
+                            ],
+                          ),
+                        ),
+                        IconButton.outlined(
+                          key: const Key('add-qty-minus'),
+                          onPressed: _amount > step
+                              ? () => setState(() => _amount -= step)
+                              : null,
+                          icon: const Icon(Icons.remove_rounded, size: 18),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Text(
+                            formatIngredientQuantity(_amount, _unit),
+                            style: textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton.outlined(
+                          key: const Key('add-qty-plus'),
+                          onPressed: () => setState(() => _amount += step),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final u in _units)
+                          ChoiceChip(
+                            label: Text(u),
+                            selected: _unit == u,
+                            onSelected: (_) => _selectUnit(u),
+                          ),
+                      ],
+                    ),
                   ],
                   const SizedBox(height: 18),
                   Row(
@@ -262,10 +356,10 @@ class _AddIngredientsScreenState extends ConsumerState<AddIngredientsScreen> {
                       suffixIcon: _expiry == null
                           ? null
                           : IconButton(
-                              tooltip: 'Clear expiry date',
-                              onPressed: _clearExpiry,
-                              icon: const Icon(Icons.close_rounded),
-                            ),
+                        tooltip: 'Clear expiry date',
+                        onPressed: _clearExpiry,
+                        icon: const Icon(Icons.close_rounded),
+                      ),
                     ),
                   ),
                   if (_expiry == null && estimate != null) ...[
